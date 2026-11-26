@@ -56,7 +56,7 @@ export async function buscarSalasParaTroca(aula: Aula): Promise<Sala[]> {
 
 
 export async function buscarSolicitacoes(professor_id: number | undefined): Promise<Solicitacao[]> {
-    const {data, error} = await supabase.from('solicitacoes')
+    const {data, error} = await supabase.from('solicitacoes_troca')
     .select('*')
     .eq('professor_id', professor_id);
 
