@@ -125,7 +125,6 @@ export default function ProfessorRequests() {
         const {error} = await supabase.from('solicitacoes_troca')
         .insert({
             "motivo": motivo,
-            "tipo": 'TROCA',
             "status": 'PENDENTE',
             "professor_id": professor?.id,
             "aula_id": aula?.id,

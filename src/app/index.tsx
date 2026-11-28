@@ -162,7 +162,7 @@ export default function Page() {
           {/* Recuperação de senha */}
           <TouchableOpacity
             style={styles.forgotPassword}
-            onPress={() => console.log("Recuperar senha")}
+            onPress={() => router.push("/pages/ForgotPassword")}
           >
             <Text style={styles.forgotPasswordText}>
               Esqueci minha senha
