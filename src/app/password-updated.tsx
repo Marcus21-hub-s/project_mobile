@@ -1,12 +1,12 @@
 
 import {
-    KeyboardAvoidingView,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from "react-native";
 
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -49,7 +49,7 @@ export default function PasswordUpdated() {
       >
         {/* LOGO INSTITUCIONAL */}
         <View style={styles.logoContainer}>
-          <Logo textColor="#FFFFFF" />
+          <Logo />
         </View>
 
         {/* CABEÇALHO */}

@@ -112,7 +112,7 @@ export default function ResetPassword() {
       >
         {/* LOGO INSTITUCIONAL */}
         <View style={styles.logoContainer}>
-          <Logo textColor="#FFFFFF" />
+          <Logo />
         </View>
 
         {/* CABEÇALHO DA TELA */}

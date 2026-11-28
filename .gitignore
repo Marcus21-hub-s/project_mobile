@@ -31,7 +31,6 @@ yarn-error.*
 *.pem
 
 # local env files
-.env
 .env*.local
 
 # typescript
@@ -44,4 +43,3 @@ example
 /android
 
 #Arquivos a serem enviados depois
-

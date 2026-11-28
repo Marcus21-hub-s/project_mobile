@@ -17,9 +17,9 @@ import {
 // bagulho substituivel
 // import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import Logo from "../../components/Logo";
-import { COR } from "../../data/cores";
-import { supabase } from "./supabase";
+import Logo from "../../../components/Logo";
+import { COR } from "../../../data/cores";
+import { supabase } from "../supabase";
 
 type EmailError = "empty" | "invalid" | null;
 
@@ -131,7 +131,7 @@ async function handleSubmit() {
 
           {/* IDENTIDADE VISUAL / LOGOTIPO */}
           <View style={styles.brand}>
-            <Logo textColor="#FFFFFF" />
+            <Logo />
             {/* <Text style={styles.brandTitle}>UNINASSAU</Text>
             <Text style={styles.brandSubtitle}>
               Fazendo parte da sua história
@@ -158,7 +158,7 @@ async function handleSubmit() {
 
             {/* Envelope mascote tchola assets\expo.icon\Assets\Mnky.png*/}
             <Image
-              source={require("../../assets/expo.icon/Assets/Mnky.png")}
+              source={require("../../../assets/expo.icon/Assets/Mnky.png")}
               style={styles.illustration}
               resizeMode="contain"
             />
