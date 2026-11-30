@@ -44,8 +44,7 @@ Abaixo estão os integrantes do grupo e suas respectivas áreas de atuação na 
 ## 🛠️ Tecnologias Utilizadas
 
 - **Framework Mobile:** React Native / Expo
-- **Backend / Banco de Dados:** Supabase (PostgreSQL & Auth JWT)
-- **Ferramentas No-Code:** *(Adicione aqui)*
+- **Ferramentas No-Code:** *(Trello e Google docs)*
 - **UI/UX Design:** Figma
 
 ---
