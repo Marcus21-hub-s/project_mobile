@@ -84,6 +84,12 @@ Abaixo estão os integrantes do grupo e suas respectivas áreas de atuação na 
 
 ---
 
+## 🖥️Como rodar o projeto:
+1. Vá no Vs code e abra o terminal, digite "git clone (link do repositório)".
+2. No terminal, digite o comando "npm install", ele vai instalar todas as dependências do projeto.
+3. Depois que o processo acabar, digite o comando "npx expo start", este comando é o que vai fazer o projeto rodar na sua máquina.
+
+
 ## 📄 Licença
 
 Este projeto é de caráter estritamente acadêmico desenvolvido para a faculdade **UNINASSAU**.
