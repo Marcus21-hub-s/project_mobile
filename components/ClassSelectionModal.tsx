@@ -1,14 +1,14 @@
 import {
-  FlatList,
-  Modal,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
+    FlatList,
+    Modal,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
 } from "react-native";
 
 import { COR } from "../data/cores";
-import type { Sala } from "../data/sala";
+import type { Sala } from "../data/entities/sala";
 import ClassCard from "./ClassCard";
 
 

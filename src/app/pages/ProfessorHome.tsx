@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, } from 'react';
 import {
     ActivityIndicator,
     Alert,
@@ -13,84 +13,139 @@ import {
     useWindowDimensions
 } from 'react-native';
 
+import { router, useFocusEffect } from 'expo-router';
+import { RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { buscarAulasDaSemana } from '../api/aulasService';
-import ClassSelectionModal from '../components/ClassSelectionModal';
-import Header from '../components/Header';
-import type { Aula, AulasPorDia } from '../data/aula';
-import { COR } from '../data/cores';
-import { formatarIntervalo, inicioDaSemana, paraISO, somarDias } from '../data/datas';
-import { DIAS_ABREV, DIAS_COMPLETO, LARGURA_TABLET, MESES_ABREV, QTD_DIAS } from '../data/ensalamento';
-import { DADOS_SALAS } from '../mocks/salasMock';
-
+import { buscarAulasDoMes } from '../../../api/aulasService';
+import { useAuth } from '../../../api/authContext';
+import NextClassCard from '../../../components/home/NextClassCard';
+import OfflineBanner from '../../../components/OfflineBanner';
+import { COR } from '../../../data/cores';
+import { DIAS_ABREV, DIAS_COMPLETO, LARGURA_TABLET, MESES_ABREV, QTD_DIAS } from '../../../data/ensalamento';
+import type { Aula, AulasPorDia } from '../../../data/entities/aula';
+import { deISO, diaDeReferencia, encontrarProximaAula, formatarIntervalo, formatarIntervaloCurto, inicioDaSemana, mesISO, paraISO, somarDias } from '../../../data/formatacao';
 /* -------------------------------------------------------------------------- */
 /*  TELA PRINCIPAL                                                            */
 /* -------------------------------------------------------------------------- */
 
-export default function EnsalamentoScreen() {
+export default function ProfessorHome() {
     const { width } = useWindowDimensions();
     const ehTablet = width >= LARGURA_TABLET;
+    // Relógio da tela: atualiza a cada 30 s (card do topo, "Hoje" e virada de dia/semana/mês)
+    const [agora, setAgora] = useState(() => new Date());
+    const hojeISO = paraISO(agora);
 
-    const hojeISO = paraISO(new Date());
+    // Dia que define o mês e a semana exibidos: hoje; no domingo (sem aulas), já é a segunda seguinte.
+    // Depende só do dia (hojeISO), então não muda a cada tique do relógio.
+    const referencia = useMemo(() => diaDeReferencia(deISO(hojeISO)), [hojeISO]);
+    const mesExibido = mesISO(referencia); // "AAAA-MM": o único mês que a tela mostra
+    const inicioBase = useMemo(() => inicioDaSemana(referencia), [referencia]); // primeira semana (a atual)
 
-    const [inicioSemana, setInicioSemana] = useState<Date>(() => inicioDaSemana(new Date()));
+    // Semana exibida: começa na atual e só pode avançar até o fim do mês (ver mudarSemana)
+    const [inicioSemana, setInicioSemana] = useState<Date>(inicioBase);
     const [diaSelecionado, setDiaSelecionado] = useState<string>(hojeISO);
-    const [aulas, setAulas] = useState<Aula[]>([]);
+    const [aulas, setAulas] = useState<Aula[]>([]); // aulas do MÊS inteiro
     const [carregando, setCarregando] = useState(false);
+    const [atualizando, setAtualizando] = useState(false);
     const [erro, setErro] = useState<string | null>(null);
+
+    const { professor, encerrarSessao } = useAuth();
+    const professorId = professor?.id;
 
     const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
     // Guarda a posição vertical (y) de cada dia para o scroll ao tocar na faixa de dias.
     const posicoesDias = useRef<Record<string, number>>({});
 
-    /** Os dias (Date) da semana exibida. */
+    /** Os dias (Date) da semana exibida, só os que pertencem ao mês exibido. */
     const dias = useMemo(
-        () => Array.from({ length: QTD_DIAS }, (_, i) => somarDias(inicioSemana, i)),
-        [inicioSemana],
+        () => Array.from({ length: QTD_DIAS }, (_, i) => somarDias(inicioSemana, i))
+            .filter((d) => mesISO(d) === mesExibido),
+        [inicioSemana, mesExibido],
     );
 
-    /** Carrega as aulas sempre que a semana muda (a busca em si está em services/aulasService.ts). */
-    const carregar = useCallback(async () => {
-        setCarregando(true);
+    /**
+     * Busca as aulas do MÊS inteiro (uma requisição) e guarda no cache; ver api/aulasService.ts.
+     * Trocar de semana NÃO chama isto: as semanas são só recortes das aulas do mês já em memória.
+     */
+    const buscar = useCallback(async (comOverlay: boolean) => {
+        if (comOverlay) setCarregando(true);
+        else setAtualizando(true);
         setErro(null);
         try {
-            setAulas(await buscarAulasDaSemana(inicioSemana));
+            setAulas(await buscarAulasDoMes(professorId, mesExibido));
         } catch (e) {
-            setErro('Não foi possível carregar as aulas desta semana.');
+            setErro('Não foi possível carregar as aulas deste mês.');
         } finally {
-            setCarregando(false);
+            if (comOverlay) setCarregando(false);
+            else setAtualizando(false);
         }
-    }, [inicioSemana]);
+    }, [professorId, mesExibido]);
+
+    // Carga inicial e "Tentar de novo". Continua sem ligação com o foco da tela
+    const carregar = useCallback(() => buscar(true), [buscar]);
+
+    const puxarParaAtualizar = useCallback(() => {
+        setAgora(new Date());
+        buscar(false);
+    }, [buscar]);
 
 
     // Pedido de confirmação pra sair
-    useEffect(() => {
-        const backHandler = BackHandler.addEventListener(
-            'hardwareBackPress',
-            () => {
-                Alert.alert("Tem certeza que deseja sair?", null,
-                    [
-                        {
-                            text: 'Cancelar',
-                            onPress: () => null,
-                            style: 'cancel',
-                        },
-                        {
-                            text: 'Sim',
-                            onPress: () => BackHandler.exitApp(),
-                        }
-                    ]
+    useFocusEffect(
+        useCallback(() => {
+            const backHandler = BackHandler.addEventListener(
+                'hardwareBackPress',
+                () => {
+                    Alert.alert("Tem certeza que deseja sair?", null,
+                        [
+                            {
+                                text: 'Cancelar',
+                                onPress: () => null,
+                                style: 'cancel',
+                            },
+                            {
+                                text: 'Sim',
+                                onPress: async () => {
+                                    await encerrarSessao();
+                                    router.replace("/");
+                                },
+                            }
+                        ]
 
-                )
-                return true;
-            }
-        );
-        return () => backHandler.remove();
-    }, []);
+                    )
+                    return true;
+                }
+            );
+            return () => backHandler.remove();
+        }, [encerrarSessao]));
 
+    // Carrega o mês quando a tela é criada (e se o mês virar). Sem professor logado não pede nada
     useEffect(() => {
+        if (professorId === undefined) return;
         carregar();
-    }, [carregar]);
+    }, [carregar, professorId]);
+
+    // Se o dia virou e a semana-base mudou (ex.: domingo), volta para ela
+    useEffect(() => {
+        setInicioSemana(inicioBase);
+    }, [inicioBase]);
+
+    // Ao trocar de semana: volta ao topo e descarta as posições medidas da semana anterior
+    useEffect(() => {
+        posicoesDias.current = {};
+        scrollRef.current?.scrollTo({ y: 0, animated: false });
+    }, [inicioSemana]);
+
+    // Seleciona hoje, se estiver na semana exibida; senão, o primeiro dia dela
+    useEffect(() => {
+        setDiaSelecionado(dias.some((d) => paraISO(d) === hojeISO) ? hojeISO : paraISO(dias[0]));
+    }, [dias, hojeISO]);
+
+    // Atualiza o relógio a cada 30 s (e limpa o intervalo ao sair da tela)
+    useEffect(() => {
+        const id = setInterval(() => setAgora(new Date()), 30000);
+        return () => clearInterval(id);
+    }, []);
 
     /** Agrupa e ordena as aulas por dia. */
     const aulasPorDia = useMemo<AulasPorDia>(() => {
@@ -102,40 +157,51 @@ export default function EnsalamentoScreen() {
         return mapa;
     }, [aulas]);
 
-    /** Troca de semana (delta = -1 anterior, +1 próxima) e escolhe um dia selecionado coerente. */
-    const mudarSemana = (delta: number) => {
-        const novoInicio = somarDias(inicioSemana, delta * 7);
-        setInicioSemana(novoInicio);
-        const hojeNaSemana = paraISO(inicioDaSemana(new Date())) === paraISO(novoInicio);
-        setDiaSelecionado(hojeNaSemana ? hojeISO : paraISO(novoInicio));
-        posicoesDias.current = {};
-        scrollRef.current?.scrollTo({ y: 0, animated: false });
+    /** Aula em andamento ou a mais próxima, para o card do topo. */
+    const proxima = useMemo(() => encontrarProximaAula(aulas, agora), [aulas, agora]);
+
+    const nomeProfessor = professor?.nome;
+    const intervaloCurto = formatarIntervaloCurto(dias[0], dias[dias.length - 1]);
+
+
+    // Navegação entre semanas: só para frente e só dentro do mês exibido
+    const semanaAtual = paraISO(inicioSemana) === paraISO(inicioBase);
+    const podeVoltar = !semanaAtual; // a semana atual é a mais antiga permitida (o histórico fica em outra página)
+    const podeAvancar = mesISO(somarDias(inicioSemana, 7)) === mesExibido; // a próxima segunda ainda é do mês?
+
+    /** Troca de semana (delta = -1 anterior, +1 próxima); os limites acima valem aqui também. */
+    const mudarSemana = (delta: 1 | -1) => {
+        if (delta < 0 ? !podeVoltar : !podeAvancar) return;
+        setInicioSemana(somarDias(inicioSemana, delta * 7));
     };
 
-    const irParaHoje = () => {
-        const inicio = inicioDaSemana(new Date());
-        setInicioSemana(inicio);
-        setDiaSelecionado(hojeISO);
-        posicoesDias.current = {};
-        scrollRef.current?.scrollTo({ y: 0, animated: false });
-    };
+    /** Volta para a semana atual (a seleção do dia de hoje é refeita pelo efeito acima). */
+    const irParaHoje = () => setInicioSemana(inicioBase);
 
     const selecionarDia = (iso: string) => {
         setDiaSelecionado(iso);
         scrollRef.current?.scrollTo({ y: posicoesDias.current[iso] ?? 0, animated: true });
     };
 
-    const semanaAtual = paraISO(inicioSemana) === paraISO(inicioDaSemana(new Date()));
-
     return (
         <SafeAreaView style={styles.tela}>
             <StatusBar barStyle="dark-content" />
 
-            <Header title='Olá, professor' date={formatarIntervalo(dias[0], dias[dias.length - 1])}></Header>
-
-            {/* Cabeçalho: título + navegação entre semanas */}
             <View style={styles.cabecalho}>
-                <View style={styles.cabecalhoTopo}>
+                {/* Topo: título, professor + semana e avatar com as iniciais */}
+
+                <OfflineBanner text="Você está vendo os últimos dados carregados"/> 
+
+                <View style={styles.topo}>
+                    <View style={styles.topoTextos}>
+                        <Text style={styles.titulo}>Minhas aulas</Text>
+                        <Text style={styles.subtitulo} numberOfLines={1}>
+                            {nomeProfessor ? `Prof. ${nomeProfessor} · ` : ''}
+                            {intervaloCurto}
+                        </Text>
+                    </View>
+
+                    {/* Volta para a semana atual (só aparece em outras semanas) */}
                     {!semanaAtual && (
                         <Pressable onPress={irParaHoje} style={styles.botaoHoje} accessibilityRole="button">
                             <Text style={styles.botaoHojeTexto}>Voltar para hoje</Text>
@@ -143,12 +209,20 @@ export default function EnsalamentoScreen() {
                     )}
                 </View>
 
+                {/* Card da aula em andamento / mais próxima (componente Header reaproveitado) */}
+                <View style={styles.proximaBox}>
+                    <NextClassCard proxima={proxima} />
+                </View>
+
+                {/* Navegação entre semanas: só para frente e só dentro do mês exibido */}
                 <View style={styles.navegacaoSemana}>
                     <Pressable
                         onPress={() => mudarSemana(-1)}
-                        style={styles.setaSemana}
+                        disabled={!podeVoltar}
+                        style={[styles.setaSemana, !podeVoltar && styles.setaDesativada]}
                         accessibilityRole="button"
                         accessibilityLabel="Semana anterior"
+                        accessibilityState={{ disabled: !podeVoltar }}
                         hitSlop={8}
                     >
                         <Text style={styles.setaTexto}>‹</Text>
@@ -161,9 +235,11 @@ export default function EnsalamentoScreen() {
 
                     <Pressable
                         onPress={() => mudarSemana(1)}
-                        style={styles.setaSemana}
+                        disabled={!podeAvancar}
+                        style={[styles.setaSemana, !podeAvancar && styles.setaDesativada]}
                         accessibilityRole="button"
                         accessibilityLabel="Próxima semana"
+                        accessibilityState={{ disabled: !podeAvancar }}
                         hitSlop={8}
                     >
                         <Text style={styles.setaTexto}>›</Text>
@@ -189,14 +265,14 @@ export default function EnsalamentoScreen() {
                                     {DIAS_ABREV[d.getDay()]}
                                 </Text>
                                 <Text style={[styles.chipNumero, selecionado && styles.chipTextoSelecionado]}>{d.getDate()}</Text>
-                                {/* Pontinho: amarelo = hoje; cinza = há aula; vazio = sem aula */}
+                                {/* Pontinho: amarelo = hoje; verde-azulado = há aula; vazio = sem aula */}
                                 <View
                                     style={[
                                         styles.chipPonto,
                                         ehHoje
                                             ? { backgroundColor: COR.hoje }
                                             : temAula
-                                                ? { backgroundColor: selecionado ? '#FFFFFF' : COR.tintaSuave }
+                                                ? { backgroundColor: selecionado ? '#FFFFFF' : COR.destaque }
                                                 : { backgroundColor: 'transparent' },
                                     ]}
                                 />
@@ -219,31 +295,44 @@ export default function EnsalamentoScreen() {
                     ref={scrollRef}
                     contentContainerStyle={[styles.conteudo, ehTablet && styles.conteudoTablet]}
                     showsVerticalScrollIndicator={false}
-                >
-                    {carregando && (
-                        <View style={styles.carregando}>
-                            <ActivityIndicator color={COR.destaque} />
-                        </View>
-                    )}
+                    refreshControl={
+                        <RefreshControl
+                            refreshing={atualizando}
+                            onRefresh={puxarParaAtualizar}
+                            colors={[COR.destaque]}  // cor do indicador no Android
+                            tintColor={COR.destaque} // cor do indicador no iOS
+                        />}
+                        >
 
-                    {dias.map((d) => {
-                        const iso = paraISO(d);
-                        return (
-                            <SecaoDia
-                                key={iso}
-                                data={d}
-                                ehHoje={iso === hojeISO}
-                                aulas={aulasPorDia[iso] ?? []}
-                                larguraTablet={ehTablet}
-                                aoMedir={(e: LayoutChangeEvent) => {
-                                    posicoesDias.current[iso] = e.nativeEvent.layout.y;
-                                }}
-                            />
-                        );
-                    })}
+                        {
+                            dias.map((d) => {
+                                const iso = paraISO(d);
+                                return (
+                                    <SecaoDia
+                                        key={iso}
+                                        data={d}
+                                        ehHoje={iso === hojeISO}
+                                        aulas={aulasPorDia[iso] ?? []}
+                                        larguraTablet={ehTablet}
+                                        aoMedir={(e: LayoutChangeEvent) => {
+                                            posicoesDias.current[iso] = e.nativeEvent.layout.y;
+                                        }}
+                                    />
+                                );
+                            })
+                        }
                 </ScrollView>
-            )}
-        </SafeAreaView>
+    )
+}
+
+{
+    carregando && (
+        <View style={styles.carregando}>
+            <ActivityIndicator color={COR.destaque} />
+        </View>
+    )
+}
+        </SafeAreaView >
     );
 }
 
@@ -287,96 +376,106 @@ function SecaoDia({ data, ehHoje, aulas, larguraTablet, aoMedir }: SecaoDiaProps
 }
 
 /**
- * Cartão da aula. A sala é o elemento principal: fica numa "placa" escura à
- * direita, grande, como as placas de porta, para ser lida de relance.
+ * Aula na lista do dia: rótulo com o horário em cima e o cartão embaixo.
+ * A sala é o elemento principal do cartão: fica numa "placa" escura à direita,
+ * como as placas de porta, para ser lida de relance.
  */
 
 function CartaoAula({ aula }: { aula: Aula }) {
     const [modalVisible, setModalVisible] = useState(false);
+    // Mostra o selo "Sala alterada" depois que o professor troca a sala por aqui.
+    // Quando a API informar a troca (ex.: um campo no registro da aula), use esse dado no lugar.
+    const [salaAlterada, setSalaAlterada] = useState(false);
 
     return (
-        <Pressable onPress={() => setModalVisible(true)}>
-            {({ pressed }) => (
-                <View
-                    style={[
-                        styles.cartao,
-                        pressed && styles.cartaoPressionado
-                    ]}
-                    accessible
-                    accessibilityLabel={`${aula.disciplina}, das ${aula.horaInicio} às ${aula.horaFim}, sala ${aula.sala}, ${aula.bloco}`}
-                >
+        <View style={styles.aulaBloco}>
+            {/* Rótulo do horário: início em destaque, fim mais suave */}
+            <View style={styles.rotuloHora}>
+                <Text style={styles.rotuloHoraInicio}>{aula.horaInicio}</Text>
+                <Text style={styles.rotuloHoraFim}>{aula.horaFim}</Text>
+            </View>
+
+            <Pressable onPress={() => router.push({
+                pathname: "/pages/ProfessorRequests",
+                params: { aula: JSON.stringify(aula) }
+            })}>
+                {({ pressed }) => (
                     <View
                         style={[
-                            styles.cartaoFaixa,
-                            { backgroundColor: aula.cor }
+                            styles.cartao,
+                            pressed && styles.cartaoPressionado
                         ]}
-                    />
-
-                    <View style={styles.cartaoHorario}>
-                        <Text style={styles.horaInicio}>
-                            {aula.horaInicio}
-                        </Text>
-                        <Text style={styles.horaFim}>
-                            {aula.horaFim}
-                        </Text>
-                    </View>
-
-                    <View style={styles.cartaoInfo}>
-                        <Text style={styles.disciplina} numberOfLines={2}>
-                            {aula.disciplina}
-                        </Text>
-                        <Text style={styles.professor} numberOfLines={1}>
-                            {aula.professor}
-                        </Text>
-                    </View>
-
-                    <View style={styles.placa}>
-                        <Text
-                            style={styles.placaSala}
-                            numberOfLines={1}
-                            adjustsFontSizeToFit
-                            minimumFontScale={0.6}
-                        >
-                            {aula.sala}
-                        </Text>
-
-                        <Text style={styles.placaBloco} numberOfLines={1}>
-                            {aula.bloco}
-                        </Text>
-                    </View>
-
-                    <View>
-                        <ClassSelectionModal
-                            isVisible={modalVisible}
-                            onClose={() => setModalVisible(false)}
-                            rooms={DADOS_SALAS.filter(
-                                room => room.ocupada === false
-                            )}
-                            onSelectRoom={(room) => {
-                                Alert.alert(
-                                    "Tem certeza que deseja solicitar troca de sala?",
-                                    "A solicitação será enviada a coordenação imediatamente",
-                                    [
-                                        {
-                                            text: "Cancelar",
-                                            style: "cancel",
-                                        },
-                                        {
-                                            text: "OK",
-                                            onPress: () => {
-                                                aula.sala = room.nome;
-                                                setModalVisible(false);
-                                            },
-                                        },
-                                    ],
-                                    { cancelable: true }
-                                );
-                            }}
+                        accessible
+                        accessibilityLabel={`${aula.disciplina}, das ${aula.horaInicio} às ${aula.horaFim}, sala ${aula.sala.nome}, bloco ${aula.sala.bloco}`}
+                    >
+                        <View
+                            style={[
+                                styles.cartaoFaixa,
+                                { backgroundColor: aula.cor }
+                            ]}
                         />
+
+                        <View style={styles.cartaoInfo}>
+                            <View style={styles.tituloLinha}>
+                                <Text style={styles.disciplina} numberOfLines={2}>
+                                    {aula.disciplina}
+                                </Text>
+                                {salaAlterada && (
+                                    <View style={styles.seloAlterada}>
+                                        <Text style={styles.seloAlteradaTexto}>Sala alterada</Text>
+                                    </View>
+                                )}
+                            </View>
+                            <Text style={styles.detalheAula} numberOfLines={1}>
+                                {aula.horaInicio} – {aula.horaFim} · {aula.turma.nome}
+                            </Text>
+                        </View>
+
+                        <View style={styles.placa}>
+                            <Text
+                                style={styles.placaSala}
+                                numberOfLines={1}
+                                adjustsFontSizeToFit
+                                minimumFontScale={0.6}
+                            >
+                                {aula.sala.nome}
+                            </Text>
+
+                            <Text style={styles.placaBloco} numberOfLines={1}>
+                                Bloco {aula.sala.bloco}
+                            </Text>
+                        </View>
                     </View>
-                </View>
-            )}
-        </Pressable>
+                )}
+            </Pressable>
+
+            {/*
+            <ClassSelectionModal
+                isVisible={modalVisible}
+                onClose={() => setModalVisible(false)}
+                rooms=
+                onSelectRoom={(room) => {
+                    Alert.alert(
+                        "Tem certeza que deseja solicitar troca de sala?",
+                        "A solicitação será enviada a coordenação imediatamente",
+                        [
+                            {
+                                text: "Cancelar",
+                                style: "cancel",
+                            },
+                            {
+                                text: "OK",
+                                onPress: () => {
+                                    setSalaAlterada(true);
+                                    setModalVisible(false);
+                                },
+                            },
+                        ],
+                        { cancelable: true }
+                    );
+                }}
+            />*/}
+        </View>
     );
 }
 
@@ -397,12 +496,22 @@ const styles = StyleSheet.create({
         borderBottomWidth: StyleSheet.hairlineWidth,
         borderBottomColor: COR.linha,
     },
-    cabecalhoTopo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
-    titulo: { fontSize: 24, fontWeight: '700', color: COR.tinta, paddingBottom: 30 },
+
+    // Topo: título + subtítulo à esquerda, avatar à direita
+    topo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
+    topoTextos: { flex: 1, paddingRight: 12 },
+    titulo: { fontSize: 26, fontWeight: '700', color: COR.tinta },
+    subtitulo: { fontSize: 10, color: COR.tintaSuave, marginTop: 2 },
+
+
+
+    // Espaço ao redor do card da aula mais próxima
+    proximaBox: { marginBottom: 14 },
+
+    // Botão "Voltar para hoje" (no topo, à direita do título)
     botaoHoje: {
         paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16,
         backgroundColor: COR.tinta,
-        marginLeft: 170
     },
     botaoHojeTexto: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
 
@@ -417,6 +526,7 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: COR.linha,
     },
+    setaDesativada: { opacity: 0.35 }, // seta bloqueada (início/fim do intervalo permitido)
     setaTexto: { fontSize: 28, lineHeight: 30, color: COR.tinta, fontWeight: '600' },
     intervaloBox: { alignItems: 'center' },
     intervalo: { fontSize: 17, fontWeight: '700', color: COR.tinta },
@@ -427,22 +537,28 @@ const styles = StyleSheet.create({
     chipDia: {
         flex: 1,
         alignItems: 'center',
-        paddingVertical: 8,
+        paddingVertical: 10,
         borderRadius: 14,
         backgroundColor: COR.superficie,
         borderWidth: 1,
         borderColor: COR.linha,
     },
-    chipDiaSelecionado: { backgroundColor: COR.destaque, borderColor: COR.destaque },
+    chipDiaSelecionado: { backgroundColor: COR.tinta, borderColor: COR.tinta },
     chipSemana: { fontSize: 12, color: COR.tintaSuave, fontWeight: '600' },
-    chipNumero: { fontSize: 18, color: COR.tinta, fontWeight: '700', marginTop: 2 },
+    chipNumero: { fontSize: 20, color: COR.tinta, fontWeight: '700', marginTop: 2 },
     chipTextoSelecionado: { color: '#FFFFFF' },
     chipPonto: { width: 6, height: 6, borderRadius: 3, marginTop: 4 },
 
     // Conteúdo
     conteudo: { padding: 16, paddingBottom: 40 },
     conteudoTablet: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
-    carregando: { position: 'absolute', top: 8, left: 0, right: 0, alignItems: 'center', zIndex: 1 },
+    carregando: {
+        ...StyleSheet.absoluteFill, // cobre a tela toda (topo, laterais e base)
+        alignItems: 'center',
+        justifyContent: 'center', // centraliza o spinner
+        backgroundColor: 'rgba(18, 38, 63, 0.75)', // tom da COR.tinta, igual ao fundo do modal
+        zIndex: 10,
+    },
 
     secao: { marginBottom: 20 },
     secaoTablet: { width: '31.5%', marginBottom: 0 }, // 3 colunas
@@ -462,24 +578,37 @@ const styles = StyleSheet.create({
     },
     vazioTexto: { color: COR.tintaSuave, fontSize: 14 },
 
+    // Aula: bloco com o rótulo de horário em cima e o cartão embaixo
+    aulaBloco: { marginBottom: 10 },
+    rotuloHora: { flexDirection: 'row', alignItems: 'baseline', gap: 6, marginBottom: 6, marginTop: 2 },
+    rotuloHoraInicio: { fontSize: 12, fontWeight: '700', color: COR.tinta },
+    rotuloHoraFim: { fontSize: 12, color: COR.tintaSuave },
+
     // Cartão da aula
     cartao: {
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: COR.superficie,
         borderRadius: 14,
-        marginBottom: 8,
         overflow: 'hidden',
         borderWidth: 1,
         borderColor: COR.linha,
     },
     cartaoFaixa: { width: 5, alignSelf: 'stretch' },
-    cartaoHorario: { width: 58, alignItems: 'center', paddingVertical: 12 },
-    horaInicio: { fontSize: 16, fontWeight: '700', color: COR.tinta },
-    horaFim: { fontSize: 13, color: COR.tintaSuave, marginTop: 2 },
-    cartaoInfo: { flex: 1, paddingVertical: 12, paddingRight: 8 },
-    disciplina: { fontSize: 16, fontWeight: '600', color: COR.tinta },
-    professor: { fontSize: 13, color: COR.tintaSuave, marginTop: 2 },
+    cartaoInfo: { flex: 1, paddingVertical: 12, paddingLeft: 14, paddingRight: 8 },
+    tituloLinha: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    disciplina: { flex: 1, fontSize: 16, fontWeight: '700', color: COR.tinta },
+    detalheAula: { fontSize: 12, color: COR.tintaSuave, marginTop: 4 },
+
+    // Selo "Sala alterada"
+    seloAlterada: {
+        marginLeft: 8,
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+        borderRadius: 8,
+        backgroundColor: 'rgba(242, 169, 0, 0.2)',
+    },
+    seloAlteradaTexto: { fontSize: 11, fontWeight: '700', color: '#8A5A00' },
 
     // Placa da sala (elemento de destaque)
     placa: {
