@@ -98,9 +98,7 @@ async function handleSubmit() {
         ? "Insira um email válido [exemplo:matricula@sempreuninassau.com.br]"
         : "";
 
-
-  //INTERFACE DA TELA: deixa tudo do balacobaco de bom
-
+  
   return (
 
     // Evita estresse com o teclado :D 
